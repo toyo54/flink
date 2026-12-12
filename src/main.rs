@@ -2,9 +2,10 @@ use std::{
     borrow::Cow,
     collections::BTreeMap,
     env,
-    fmt::{self, Display},
+    fmt::{self, Debug, Display},
     fs::{self, File, OpenOptions},
     io::{self, Error as IOError, Read, Seek, Write},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process,
 };
@@ -21,6 +22,7 @@ enum FlinkError {
     TableError(String),
     UnsafePath(String),
     InvalidInput(String),
+    EditorNotSet,
 }
 
 impl fmt::Display for FlinkError {
@@ -37,6 +39,9 @@ impl fmt::Display for FlinkError {
             }
             FlinkError::InvalidInput(msg) => {
                 write!(f, "Input error: {}", msg)
+            }
+            FlinkError::EditorNotSet => {
+                write!(f, "No editor configured: set $VISUAL or $EDITOR")
             }
         }
     }
@@ -66,8 +71,9 @@ struct Table {
 
 #[derive(Debug)]
 enum TableOperations {
-    Add(String, String),
-    Remove(String),
+    Add(String, String), // link, path
+    Remove(String),      // link
+    OpenFile(String),    // link
     List,
 }
 
@@ -291,6 +297,15 @@ fn getlinks<'a>(table: &'a Table, slice: &'a str) -> impl Iterator<Item = Link<'
     })
 }
 
+fn read_editor() -> Result<String, FlinkError> {
+    std::env::var_os("VISUAL")
+        .filter(|v| !v.is_empty())
+        .or_else(|| env::var_os("EDITOR").filter(|v| !v.is_empty()))
+        .ok_or(FlinkError::EditorNotSet)?
+        .into_string()
+        .map_err(|_| FlinkError::InvalidInput("editor variable is not valid UTF-8".to_string()))
+}
+
 // ===================================================
 // CLI logic section
 // ===================================================
@@ -377,6 +392,16 @@ fn get_op() -> Result<Operations, FlinkError> {
         }
         "--list" | "-L" => Ok(Operations::Table(TableOperations::List, tbl)),
         "-h" | "--help" => show_info(),
+        "-o" | "--open" => {
+            if args.is_empty() {
+                return Err(FlinkError::InvalidInput(
+                    "Missing link name for --open command".to_string(),
+                ));
+            }
+            let link_name = args.remove(0);
+
+            Ok(Operations::Table(TableOperations::OpenFile(link_name), tbl))
+        }
         _ => Err(FlinkError::InvalidInput(format!(
             "Unknown command: {}",
             command
@@ -400,6 +425,7 @@ fn show_info() -> ! {
     println!("    --link | -l <link_name>              Display file content from a link name");
     println!("    --add <link_name> <path>             Adds a new link to the table");
     println!("    --remove <link_name>                 Remove a link from the table");
+    println!("    --open | -o <link_name>              Open a link's file in the default editor");
     println!("    --list | -L                          List all the entries found inside a table");
 
     process::exit(0);
@@ -471,6 +497,28 @@ fn handle_table(tbl_op: TableOperations, tbl_path: &str) -> Result<(), FlinkErro
             for (k, v) in &table.map {
                 println!("LINK NAME: {} => FILE PATH: {}", k, v.display());
             }
+        }
+        TableOperations::OpenFile(name) => {
+            let path = table.get_path(name.as_str()).ok_or_else(|| {
+                FlinkError::TableError(format!("[OPEN] Cannot find link name: {}", name))
+            })?;
+            let path = expand_tilde(path);
+
+            // do not check if file exists because a new file could be created instead
+
+            let editor = read_editor()?;
+            let mut parts = editor.split_whitespace();
+
+            let program = parts.next().ok_or(FlinkError::EditorNotSet)?;
+
+            // spawns the editor effectively killing flink
+            let err = std::process::Command::new(program)
+                .args(parts)
+                .arg(path.as_ref())
+                .exec();
+
+            // this line only runs if the spawn fails
+            return Err(FlinkError::from(err));
         }
     }
 

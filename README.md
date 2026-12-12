@@ -17,7 +17,8 @@ Because links point at names rather than paths, you can move a file and update o
 
 ## Installation
 
-Requires Rust 1.85 or newer. Unix-like systems only for now, since `~` expansion relies on `$HOME`.
+Requires Rust 1.85 or newer. Unix-like systems only for now, since `~` expansion relies on `$HOME` and `--open` uses `exec`.
+
 ```
 git clone https://github.com/toyo54/flink.git
 cd flink
@@ -55,6 +56,12 @@ Follow a link directly:
 flink -l notes
 ```
 
+Open a link's file in your editor:
+
+```
+flink -o notes
+```
+
 ## Usage
 
 ```
@@ -65,6 +72,7 @@ flink [--tbl TABLE_PATH] COMMAND [ARGUMENTS]
 |---|---|
 | `-f`, `--file <file_path>` | Read a file and display its links |
 | `-l`, `--link <link_name>` | Display the content of the file a link points to, and its links |
+| `-o`, `--open <link_name>` | Open the file a link points to in your editor |
 | `--add <link_name> <path>` | Add a link to the table |
 | `--remove <link_name>` | Remove a link from the table |
 | `-L`, `--list` | List all entries in the table |
@@ -84,6 +92,12 @@ In the output of `-f` and `-l`, each `name.lk` token is reported as:
 
 - `valid: true`: the name is in the table and points to an existing file
 - `valid: false`: the name is unknown, or the file no longer exists
+
+### Opening files in your editor
+
+`flink -o <link_name>` opens the linked file in your editor. The editor is read from `$VISUAL`, falling back to `$EDITOR`. Arguments are supported, so `EDITOR="code --wait"` works.
+
+The file does not need to exist yet, so you can use a link to create a new file. flink replaces itself with the editor process (`exec`), so it does nothing after the editor starts.
 
 ## The table format
 
@@ -105,6 +119,8 @@ One entry per line as `name -- path`. Paths may contain spaces. Blank lines and 
 - A missing table file is treated as an empty table, so a typo in `--tbl` produces "Empty table" rather than an error.
 - Concurrent invocations are not supported. `--remove` rewrites the table in place and is not crash-safe.
 - Links resolve to files only, not directories.
+- `$VISUAL` / `$EDITOR` are split on whitespace, so quoted arguments (e.g. `EDITOR='"my editor" --flag'`) are not supported.
+- `$VISUAL` / `$EDITOR` must be valid UTF-8.
 
 ## License
 
