@@ -277,10 +277,10 @@ fn read_file(path: &Path) -> Result<String, FlinkError> {
     Ok(fs::read_to_string(path)?)
 }
 
-/// This function returns a list of all the
+/// This function returns a list of all
 /// the links found into **slice** that have
 /// a match into **table**
-fn getlinks<'a>(table: &'a Table, slice: &'a str) -> impl Iterator<Item = Link<'a>> {
+fn get_links<'a>(table: &'a Table, slice: &'a str) -> impl Iterator<Item = Link<'a>> {
     slice.split_whitespace().filter_map(|word| {
         // do not consider ".lk"
         let link_name = word.strip_suffix(".lk")?;
@@ -452,7 +452,7 @@ fn handle_file(val: &str, tbl: &str) -> Result<(), FlinkError> {
     let path = expand_tilde(Path::new(val));
     let fc = read_file(&path)?;
 
-    let links = getlinks(&table, &fc);
+    let links = get_links(&table, &fc);
     show_output(&fc, links);
 
     Ok(())
@@ -469,7 +469,7 @@ fn handle_link(val: &str, tbl: &str) -> Result<(), FlinkError> {
     let path = Path::new(&path);
     let content = read_file(&expand_tilde(path))?;
 
-    let links = getlinks(&table, &content);
+    let links = get_links(&table, &content);
     show_output(&content, links);
 
     Ok(())
